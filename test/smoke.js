@@ -26,6 +26,7 @@ const {
   buildGeminiRequest,
   isPrivateIp,
 } = require("../lib/providers.js");
+const { CONFIG_PATH, loadConfig } = require("../lib/config.js");
 
 const PORT = 3463;
 const URL = `http://127.0.0.1:${PORT}`;
@@ -100,6 +101,21 @@ async function main() {
     const cfg = JSON.parse(cfgText);
     if (!cfg.config.providers.openai.apiKeySet || cfg.config.providers.openai.apiKey) {
       throw new Error("config mask wrong: " + cfgText);
+    }
+
+    // A null provider slot in a partially damaged config must not discard
+    // valid settings belonging to the other providers.
+    const savedConfigText = fs.readFileSync(CONFIG_PATH, "utf8");
+    const damagedConfig = JSON.parse(savedConfigText);
+    damagedConfig.providers.groq = null;
+    try {
+      fs.writeFileSync(CONFIG_PATH, JSON.stringify(damagedConfig));
+      const recoveredConfig = loadConfig();
+      if (recoveredConfig.providers.openai.apiKey !== "sk-super-secret") {
+        throw new Error("one null provider entry caused valid settings to be lost");
+      }
+    } finally {
+      fs.writeFileSync(CONFIG_PATH, savedConfigText, { mode: 0o600 });
     }
 
     const badProvider = await post("/api/config", { provider: "not-a-provider" });
