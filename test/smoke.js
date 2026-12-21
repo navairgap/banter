@@ -130,6 +130,23 @@ async function main() {
     const badProvider = await post("/api/config", { provider: "not-a-provider" });
     if (badProvider.status !== 400) throw new Error("unknown provider was accepted");
 
+    const badTestProvider = await post("/api/config/test", { provider: "not-a-provider" });
+    if (badTestProvider.status !== 400) {
+      throw new Error("config test accepted an unknown provider");
+    }
+    const beforePrivatePatch = await (await fetch(`${URL}/api/config`)).json();
+    const rejectedPrivatePatch = await post("/api/config/test", {
+      provider: "openai", baseUrl: "http://10.0.0.6:9999/v1",
+    });
+    if (rejectedPrivatePatch.status !== 400) {
+      throw new Error("config test accepted a private target");
+    }
+    const afterPrivatePatch = await (await fetch(`${URL}/api/config`)).json();
+    if (afterPrivatePatch.config.providers.openai.baseUrl !==
+        beforePrivatePatch.config.providers.openai.baseUrl) {
+      throw new Error("rejected provider test persisted its private target");
+    }
+
     // ---- skills: built-ins + install + remove ----
     const skillsRes = await fetch(`${URL}/api/skills`);
     const skillsBody = await skillsRes.json();

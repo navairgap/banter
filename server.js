@@ -115,9 +115,55 @@ app.post("/api/config", (req, res) => {
 
 app.post("/api/config/test", async (req, res) => {
   const patch = req.body || {};
-  let effective = loadConfig();
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+    return res.status(400).json({ ok: false, error: "config patch must be an object" });
+  }
+  if (patch.provider !== undefined && patch.provider !== "" &&
+      (typeof patch.provider !== "string" || !Object.prototype.hasOwnProperty.call(PRESETS, patch.provider))) {
+    return res.status(400).json({ ok: false, error: "unknown provider" });
+  }
+  for (const field of ["baseUrl", "model", "apiKey"]) {
+    if (patch[field] !== undefined && typeof patch[field] !== "string") {
+      return res.status(400).json({ ok: false, error: `${field} must be a string` });
+    }
+  }
+  if (typeof patch.baseUrl === "string" && patch.baseUrl.trim()) {
+    try {
+      assertHttpUrl(patch.baseUrl.trim(), "base URL");
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: err.message });
+    }
+  }
+
+  // Validate the exact target before persisting the requested patch. A failed
+  // provider test must not leave a private or malformed URL in saved settings.
+  const current = loadConfig();
+  const targetProvider = patch.provider || current.activeProvider;
+  const currentEntry = current.providers[targetProvider];
+  if (!currentEntry) {
+    return res.status(400).json({ ok: false, error: "unknown provider" });
+  }
+  const targetBaseUrl = typeof patch.baseUrl === "string" && patch.baseUrl.trim()
+    ? patch.baseUrl.trim()
+    : currentEntry.baseUrl;
+  if (targetProvider !== "mock") {
+    try {
+      await assertFetchTarget(targetBaseUrl, {
+        label: "base URL",
+        allowLoopback: true, // local model servers are a core feature
+      });
+    } catch (err) {
+      return res.status(400).json({
+        ok: false,
+        provider: targetProvider,
+        error: err.message,
+      });
+    }
+  }
+
+  let effective = current;
   if (patch.provider || patch.baseUrl || patch.model || patch.apiKey) {
-    effective = updateConfig(patch); // persist what the user asked to test
+    effective = updateConfig(patch);
   }
   const entry = effective.providers[effective.activeProvider];
   const preset = PRESETS[effective.activeProvider];
@@ -129,18 +175,6 @@ app.post("/api/config/test", async (req, res) => {
       ok: false,
       provider: effective.activeProvider,
       error: "no API key set",
-    });
-  }
-  try {
-    await assertFetchTarget(entry.baseUrl, {
-      label: "base URL",
-      allowLoopback: true, // local model servers are a core feature
-    });
-  } catch (err) {
-    return res.json({
-      ok: false,
-      provider: effective.activeProvider,
-      error: err.message,
     });
   }
   const controller = new AbortController();
