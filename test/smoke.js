@@ -24,6 +24,7 @@ const {
   buildOpenAIRequest,
   buildAnthropicRequest,
   buildGeminiRequest,
+  sseEvents,
   isPrivateIp,
 } = require("../lib/providers.js");
 const { CONFIG_PATH, loadConfig } = require("../lib/config.js");
@@ -72,6 +73,14 @@ const post = (route, body) =>
   });
 
 async function main() {
+  const finalEvents = [];
+  for await (const event of sseEvents(new Response('data: {"final":true}'))) {
+    finalEvents.push(event);
+  }
+  if (finalEvents.length !== 1 || JSON.parse(finalEvents[0]).final !== true) {
+    throw new Error("SSE parser dropped an event without a trailing newline");
+  }
+
   await start({ port: PORT });
 
   const a = client("session-aaaaaaaaaaaaaaaa");
