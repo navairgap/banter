@@ -193,7 +193,7 @@ app.post("/api/config/test", async (req, res) => {
       url = `${entry.baseUrl.replace(/\/$/, "")}/v1beta/models`;
       url += `?key=${encodeURIComponent(entry.apiKey)}`;
     }
-    const response = await fetch(url, { headers, signal: controller.signal });
+    const response = await fetch(url, { headers, signal: controller.signal, redirect: "error" });
     if (!response.ok) {
       return res.json({
         ok: false,

@@ -25,6 +25,7 @@ const {
   buildAnthropicRequest,
   buildGeminiRequest,
   sseEvents,
+  streamChat,
   isPrivateIp,
 } = require("../lib/providers.js");
 const { CONFIG_PATH, loadConfig } = require("../lib/config.js");
@@ -97,6 +98,24 @@ async function main() {
   for await (const event of sseEvents(new Response(fragmented))) framedEvents.push(event);
   if (framedEvents.join("|") !== '{"first":true}|{"second":true}|[DONE]') {
     throw new Error("SSE parser did not split fragmented LF/CRLF frames: " + framedEvents.join("|"));
+  }
+
+  const originalFetch = global.fetch;
+  let providerRedirectMode;
+  global.fetch = async (_url, options) => {
+    providerRedirectMode = options.redirect;
+    return new Response("data: [DONE]\\n");
+  };
+  try {
+    await streamChat({
+      provider: "ollama", baseUrl: "http://127.0.0.1:11434/v1", apiKey: "",
+      model: "local", system: "", messages: [], signal: new AbortController().signal,
+    });
+  } finally {
+    global.fetch = originalFetch;
+  }
+  if (providerRedirectMode !== "error") {
+    throw new Error("provider fetch must reject redirects after target validation");
   }
 
   await start({ port: PORT });
