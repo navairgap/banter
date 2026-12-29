@@ -81,6 +81,24 @@ async function main() {
     throw new Error("SSE parser dropped an event without a trailing newline");
   }
 
+  const encoder = new TextEncoder();
+  const chunks = [
+    "data: {\"first\":true}\r",
+    "\ndata: {\"second\":true}\r\n",
+    "data: [DONE]\n",
+  ];
+  const fragmented = new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  const framedEvents = [];
+  for await (const event of sseEvents(new Response(fragmented))) framedEvents.push(event);
+  if (framedEvents.join("|") !== '{"first":true}|{"second":true}|[DONE]') {
+    throw new Error("SSE parser did not split fragmented LF/CRLF frames: " + framedEvents.join("|"));
+  }
+
   await start({ port: PORT });
 
   const a = client("session-aaaaaaaaaaaaaaaa");
